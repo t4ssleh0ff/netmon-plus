@@ -163,10 +163,18 @@ def main():
 
             with database.transaction():
                 database.add_metric(metric)
-                device_scan_id = database.add_devices(all_devices)
-                speedtest = models.SpeedTest.create(metric.id, device_scan_id)
-                database.add_speedtest(speedtest)
-            log.info(f"Speedtest has been added: {speedtest}")
+
+            for device in all_devices:
+                database.upsert_device(device)
+
+            device_scan_id = database.add_devices(all_devices)
+
+            speedtest = models.SpeedTest.create(
+                metric.id,
+                device_scan_id
+            )
+
+            database.add_speedtest(speedtest)
 
             if counter >= 4: #send a detailed report with graph every 4 hours
                 metrics, device_counts = database.get_metrics_with_device_counts()
