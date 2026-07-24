@@ -92,7 +92,9 @@ class NetworkDevice:
             latency_ms=latency_ms,
             timestamp=datetime.now(timezone.utc)
         )
-
+    @property
+    def identity(self) -> str:
+        return self.mac or self.ip
 
 @dataclass(frozen=True, slots=True)
 class SpeedTest:
