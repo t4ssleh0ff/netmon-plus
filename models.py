@@ -62,23 +62,33 @@ class NetworkMetric:
 class NetworkDevice:
     id: uuid.UUID
     ip: str
-    latency_ms: float 
-    timestamp: datetime 
+    mac: str | None
+    vendor: str | None
+    hostname: str | None
+    latency_ms: float
+    timestamp: datetime
 
     @classmethod
     def create(
         cls,
         ip: str,
+        mac: str | None,
+        vendor: str | None,
+        hostname: str | None,
         latency_ms: float,
     ) -> "NetworkDevice":
         if not ip or not ip.strip():
             raise ValueError("IP cannot be empty")
+
         if latency_ms < 0:
             raise ValueError("Latency must be non-negative")
-    
+
         return cls(
             id=uuid.UUID(uuid7str()),
             ip=ip,
+            mac=mac,
+            vendor=vendor,
+            hostname=hostname,
             latency_ms=latency_ms,
             timestamp=datetime.now(timezone.utc)
         )

@@ -85,43 +85,103 @@ class Runner:
 
     @staticmethod
     def _parse_device(host: ET.Element) -> models.NetworkDevice | None:
-        addr   = host.find("address")
         status = host.find("status")
-        if addr is None or status is None or status.get("state") != "up":
+
+        if status is None or status.get("state") != "up":
             return None
 
-        times  = host.find("times")
-        srtt   = times.get("srtt") if times is not None else None
-        latency_ms = round(int(srtt) / 1000, 2) if srtt is not None else 0
+        # Nmap can return multiple address elements.
+        # Explicitly find the IPv4 and MAC addresses.
+
+        ip = None
+        mac = None
+        vendor = None
+
+        for address in host.findall("address"):
+            addrtype = address.get("addrtype")
+
+            if addrtype == "ipv4":
+                ip = address.get("addr")
+
+            elif addrtype == "mac":
+                mac = address.get("addr")
+                vendor = address.get("vendor")
+
+        if ip is None:
+            return None
+
+        # Extract hostname if Nmap found one
+        hostname = None
+        hostname_element = host.find("./hostnames/hostname")
+
+        if hostname_element is not None:
+            hostname = hostname_element.get("name")
+
+        # Extract latency
+        times = host.find("times")
+        srtt = times.get("srtt") if times is not None else None
+
+        latency_ms = (
+            round(int(srtt) / 1000, 2)
+            if srtt is not None
+            else 0
+        )
 
         return models.NetworkDevice.create(
-            ip=addr.get("addr") or "",
+            ip=ip,
+            mac=mac,
+            vendor=vendor,
+            hostname=hostname,
             latency_ms=latency_ms
         )
 
     def run_devices_scan(self) -> list[models.NetworkDevice]:
-        iflist = subprocess.check_output("nmap --iflist", shell=True, text=True)
+        iflist = subprocess.check_output(
+            "nmap --iflist",
+            shell=True,
+            text=True
+        )
+
         match = _ETHERNET_SUBNET_RE.search(iflist)
+
         if match is None:
-            raise RuntimeError("No active ethernet interface found via nmap --iflist")
+            raise RuntimeError(
+                "No active ethernet interface found via nmap --iflist"
+            )
 
         subnet = match.group(1)
+
         result = subprocess.run(
             ["sudo", "-n", "nmap", "-sn", "-oX", "-", subnet],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True
         )
+
         if result.returncode != 0:
             raise RuntimeError(
-                f"Device scan failed (code {result.returncode}): {result.stderr or result.stdout}. "
-                "This scan needs passwordless sudo for nmap (raw-socket ARP access) - see README setup instructions."
+                f"Device scan failed (code {result.returncode}): "
+                f"{result.stderr or result.stdout}. "
+                "This scan needs passwordless sudo for nmap "
+                "(raw-socket ARP access) - see README setup instructions."
             )
+
         xml_out = result.stdout
 
         devices = [
-            d for host in ET.fromstring(xml_out).findall("host")
+            d
+            for host in ET.fromstring(xml_out).findall("host")
             if (d := self._parse_device(host)) is not None
         ]
 
         return devices
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+
+    r = Runner()
+    devices = r.run_devices_scan()
+
+    for device in devices:
+        print(device)
