@@ -161,20 +161,31 @@ def main():
             metric = r.run_speedtest()
             all_devices = r.run_devices_scan()
 
+            new_devices = []
+
             with database.transaction():
                 database.add_metric(metric)
 
-            for device in all_devices:
-                database.upsert_device(device)
+                for device in all_devices:
+                    if database.upsert_device(device):
+                        new_devices.append(device)
 
-            device_scan_id = database.add_devices(all_devices)
+                device_scan_id = database.add_devices(all_devices)
 
-            speedtest = models.SpeedTest.create(
-                metric.id,
-                device_scan_id
-            )
+                speedtest = models.SpeedTest.create(
+                    metric.id,
+                    device_scan_id
+                )
 
-            database.add_speedtest(speedtest)
+                database.add_speedtest(speedtest)
+
+            for device in new_devices:
+                log.info(
+                    "New device detected: %s (%s) at %s",
+                    device.identity,
+                    device.hostname or "unknown",
+                    device.ip
+                )
 
             if counter >= 4: #send a detailed report with graph every 4 hours
                 metrics, device_counts = database.get_metrics_with_device_counts()

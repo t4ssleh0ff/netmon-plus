@@ -53,6 +53,19 @@ class DB:
         """)
 
         self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS devices (
+                id         TEXT PRIMARY KEY,
+                identity   TEXT UNIQUE NOT NULL,
+                mac        TEXT,
+                ip         TEXT NOT NULL,
+                vendor     TEXT,
+                hostname   TEXT,
+                first_seen DATETIME NOT NULL,
+                last_seen  DATETIME NOT NULL
+            );
+        """)
+
+        self.conn.execute("""
             CREATE TABLE IF NOT EXISTS device_scans (
                 id             TEXT PRIMARY KEY,
                 ips            TEXT NOT NULL,
@@ -83,6 +96,43 @@ class DB:
             raise RuntimeError(f"Database transaction failed: {e}")
         finally:
             _tx_depth.set(depth)
+
+    def upsert_device(self, device: models.NetworkDevice) -> bool:
+        with self.transaction():
+            existing = self.conn.execute(
+                "SELECT 1 FROM devices WHERE identity = ?",
+                (device.identity,)
+            ).fetchone()
+
+            self.conn.execute("""
+                INSERT INTO devices (
+                    id,
+                    identity,
+                    mac,
+                    ip,
+                    vendor,
+                    hostname,
+                    first_seen,
+                    last_seen
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(identity) DO UPDATE SET
+                    ip = excluded.ip,
+                    mac = excluded.mac,
+                    vendor = excluded.vendor,
+                    hostname = excluded.hostname,
+                    last_seen = excluded.last_seen
+            """, (
+                str(device.id),
+                device.identity,
+                device.mac,
+                device.ip,
+                device.vendor,
+                device.hostname,
+                device.timestamp,
+                device.timestamp
+            ))
+        return  existing is None
 
     def add_metric(self, metric: models.NetworkMetric):
         with self.transaction():
